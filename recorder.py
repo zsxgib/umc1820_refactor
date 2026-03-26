@@ -221,7 +221,7 @@ class UMC1820Recorder:
     def __init__(self, use_gui_selection=False, device_path=None):
         # 音频参数配置 - 24位专业级
         self.sample_rate = 192000  # 使用192kHz专业采样率
-        self.channels = 8          # 8通道录制（UMC1820的8路麦克风输入）
+        self.channels = 10         # 10通道录制（UMC1820的10路麦克风输入）
         self.period_size = 256     # ALSA周期大小 - 减小减少延迟
         self.buffer_size = 1024    # ALSA缓冲区大小 - 减小减少延迟
         self.signal_duration = 1.0  # 每种信号1秒
@@ -1523,21 +1523,22 @@ class UMC1820Recorder:
             input_filename = f"umc1820_sync_input_24bit_{timestamp}.wav"
             input_filepath = output_dir / input_filename
 
-            # 转换为24位PCM（与JACK版本一致的逻辑）
+            # 转换为24位PCM（与TMP版本一致的逻辑）
             if input_audio.dtype != np.int32:
                 # 24位音频范围: -8388608 到 8388607
                 input_audio_24 = (input_audio * 8388607).astype(np.int32)
             else:
                 input_audio_24 = input_audio
 
-            logger.debug(f"🔊 输入24位转换: max={np.max(input_audio_24)}, min={np.min(input_audio_24)}")
-
-            # 使用PCM_24 subtype保存24位WAV文件（与JACK版本一致）
             # 转换为float32格式，让sf.write自动处理PCM_24转换
             input_audio_float = np.clip(input_audio_24 / 8388607.0, -1.0, 1.0).astype(np.float32)
+
+            logger.debug(f"🔊 输入24位: max={np.max(input_audio_float)}, min={np.min(input_audio_float)}")
+
+            # 保存24位整数，保留原始幅度比例
             sf.write(input_filepath, input_audio_float, self.sample_rate, subtype='PCM_24')
 
-            # 保存输出录音 - 24位版本（与JACK版本完全一致）
+            # 保存输出录音 - 24位版本（与TMP版本一致的逻辑）
             output_filename = f"umc1820_sync_output_24bit_{timestamp}.wav"
             output_filepath = output_dir / output_filename
 
@@ -1547,18 +1548,19 @@ class UMC1820Recorder:
             else:
                 output_audio_24 = output_audio
 
-            logger.debug(f"🔊 输出24位转换: max={np.max(output_audio_24)}, min={np.min(output_audio_24)}")
-
-            # 使用PCM_24 subtype保存24位WAV文件（与JACK版本一致）
             # 转换为float32格式，让sf.write自动处理PCM_24转换
             output_audio_float = np.clip(output_audio_24 / 8388607.0, -1.0, 1.0).astype(np.float32)
+
+            logger.debug(f"🔊 输出24位: max={np.max(output_audio_float)}, min={np.min(output_audio_float)}")
+
+            # 保存24位整数，保留原始幅度比例
             sf.write(output_filepath, output_audio_float, self.sample_rate, subtype='PCM_24')
 
             # 保存合并文件：通道1=L输出, 通道2=R输出, 通道3-10=8个输入
             combined_filename = f"combined_output_input_24bit_{timestamp}.wav"
             combined_filepath = output_dir / combined_filename
             # output_audio现在是(frames, 2)双声道；input_audio是(frames, 8)
-            output_for_combined = output_audio  # (frames, 2)
+            output_for_combined = output_audio  # (frames, 2) 原始float32
 
             # 确保长度一致：padding输出到与输入相同长度
             if len(output_for_combined) < len(input_audio):
@@ -1569,6 +1571,9 @@ class UMC1820Recorder:
 
             # 拼接：通道1=L输出, 通道2=R输出, 通道3-10=输入
             combined_audio = np.concatenate([output_for_combined, input_audio], axis=1)
+
+            logger.debug(f"🔊 合并音频: max={np.max(combined_audio)}, min={np.min(combined_audio)}")
+
             sf.write(combined_filepath, combined_audio, self.sample_rate, subtype='PCM_24')
             logger.info(f"✅ 合并文件已保存: {combined_filepath}")
             logger.debug(f"   通道1=L输出, 通道2=R输出, 通道3-10=输入 ({combined_audio.shape[1]}通道)")

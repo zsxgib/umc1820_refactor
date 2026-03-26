@@ -167,8 +167,8 @@ class SignalGenerator:
             freq_delta_per_sample = chirp_rate / self.sample_rate
 
             if chirp_up_down == 'up':
-                # 向上扫频: 从freq_end(低)向freq_start(高)
-                instantaneous_freq = freq_end + freq_delta_per_sample * np.arange(samples)
+                # 向上扫频: 从freq_start(低)向freq_end(高)
+                instantaneous_freq = freq_start + freq_delta_per_sample * np.arange(samples)
             else:
                 # 向下扫频: 从freq_start(高)向freq_end(低)
                 instantaneous_freq = freq_start - freq_delta_per_sample * np.arange(samples)
@@ -287,8 +287,8 @@ class SignalGenerator:
         target_len = int(TOTAL_DURATION * self.sample_rate)
 
         # 用初始模板和默认配置填充配置到各通道指定数量
-        r_chirp_configs = self._pad_config_with_defaults([], INITIAL_R_CHIRP_TEMPLATE, R_SIGNALS_PER_CHANNEL, DEFAULT_R_CHIRP_CONFIG)
-        l_chirp_configs = self._pad_config_with_defaults([], INITIAL_L_CHIRP_TEMPLATE, L_SIGNALS_PER_CHANNEL, DEFAULT_L_CHIRP_CONFIG)
+        r_chirp_configs = self._pad_config_with_defaults([], INITIAL_R_CHIRP_TEMPLATE, R_CHIRPS_PER_CHANNEL, DEFAULT_R_CHIRP_CONFIG)
+        l_chirp_configs = self._pad_config_with_defaults([], INITIAL_L_CHIRP_TEMPLATE, L_CHIRPS_PER_CHANNEL, DEFAULT_L_CHIRP_CONFIG)
         r_signal_configs = self._pad_config_with_defaults([], INITIAL_R_SIGNAL_TEMPLATE, R_SIGNALS_PER_CHANNEL, DEFAULT_R_SIGNAL_CONFIG)
         l_signal_configs = self._pad_config_with_defaults([], INITIAL_L_SIGNAL_TEMPLATE, L_SIGNALS_PER_CHANNEL, DEFAULT_L_SIGNAL_CONFIG)
 
@@ -296,60 +296,50 @@ class SignalGenerator:
         l_channel = np.zeros(target_len, dtype=np.float32)
         r_channel = np.zeros(target_len, dtype=np.float32)
 
-        # R和L分别按各自数量循环，保持交替顺序 R1,L1,R2,L2,...
-        max_count = max(R_SIGNALS_PER_CHANNEL, L_SIGNALS_PER_CHANNEL)
-        for i in range(max_count):
-            # R通道
-            if i < R_SIGNALS_PER_CHANNEL:
-                r_chirp_config = r_chirp_configs[i]
-                r_signal_config = r_signal_configs[i]
-                r_chirp_time = r_chirp_config['chirp_start']
-                r_signal_time = r_signal_config['signal_start']
+        # R和L分别按各自数量循环
+        max_count = max(R_CHIRPS_PER_CHANNEL, L_CHIRPS_PER_CHANNEL, R_SIGNALS_PER_CHANNEL, L_SIGNALS_PER_CHANNEL)
 
-                # 生成chirp块
-                r_chirp_block = self._generate_chirp_block(r_chirp_config)
-                # 生成signal块
-                r_signal_block = self._generate_signal_block_only(r_signal_config)
+        # R通道chirp和signal分开处理
+        for i in range(R_CHIRPS_PER_CHANNEL):
+            r_chirp_config = r_chirp_configs[i]
+            r_chirp_time = r_chirp_config['chirp_start']
+            r_chirp_block = self._generate_chirp_block(r_chirp_config)
+            r_chirp_start_sample = int(r_chirp_time * self.sample_rate)
+            r_chirp_end_sample = r_chirp_start_sample + len(r_chirp_block)
+            if r_chirp_end_sample <= target_len:
+                r_channel[r_chirp_start_sample:r_chirp_end_sample] = r_chirp_block
+            logger.debug(f"  R Chirp#{i+1}: @{r_chirp_time}s")
 
-                # 放置chirp
-                r_chirp_start_sample = int(r_chirp_time * self.sample_rate)
-                r_chirp_end_sample = r_chirp_start_sample + len(r_chirp_block)
-                if r_chirp_end_sample <= target_len:
-                    r_channel[r_chirp_start_sample:r_chirp_end_sample] = r_chirp_block
+        for i in range(R_SIGNALS_PER_CHANNEL):
+            r_signal_config = r_signal_configs[i]
+            r_signal_time = r_signal_config['signal_start']
+            r_signal_block = self._generate_signal_block_only(r_signal_config)
+            r_signal_start_sample = int(r_signal_time * self.sample_rate)
+            r_signal_end_sample = r_signal_start_sample + len(r_signal_block)
+            if r_signal_end_sample <= target_len:
+                r_channel[r_signal_start_sample:r_signal_end_sample] = r_signal_block
+            logger.debug(f"  R Signal#{i+1}: @{r_signal_time}s")
 
-                # 放置signal
-                r_signal_start_sample = int(r_signal_time * self.sample_rate)
-                r_signal_end_sample = r_signal_start_sample + len(r_signal_block)
-                if r_signal_end_sample <= target_len:
-                    r_channel[r_signal_start_sample:r_signal_end_sample] = r_signal_block
+        # L通道chirp和signal分开处理
+        for i in range(L_CHIRPS_PER_CHANNEL):
+            l_chirp_config = l_chirp_configs[i]
+            l_chirp_time = l_chirp_config['chirp_start']
+            l_chirp_block = self._generate_chirp_block(l_chirp_config)
+            l_chirp_start_sample = int(l_chirp_time * self.sample_rate)
+            l_chirp_end_sample = l_chirp_start_sample + len(l_chirp_block)
+            if l_chirp_end_sample <= target_len:
+                l_channel[l_chirp_start_sample:l_chirp_end_sample] = l_chirp_block
+            logger.debug(f"  L Chirp#{i+1}: @{l_chirp_time}s")
 
-                logger.debug(f"  R#{i+1}: Chirp@{r_chirp_time}s, Signal@{r_signal_time}s")
-
-            # L通道
-            if i < L_SIGNALS_PER_CHANNEL:
-                l_chirp_config = l_chirp_configs[i]
-                l_signal_config = l_signal_configs[i]
-                l_chirp_time = l_chirp_config['chirp_start']
-                l_signal_time = l_signal_config['signal_start']
-
-                # 生成chirp块
-                l_chirp_block = self._generate_chirp_block(l_chirp_config)
-                # 生成signal块
-                l_signal_block = self._generate_signal_block_only(l_signal_config)
-
-                # 放置chirp
-                l_chirp_start_sample = int(l_chirp_time * self.sample_rate)
-                l_chirp_end_sample = l_chirp_start_sample + len(l_chirp_block)
-                if l_chirp_end_sample <= target_len:
-                    l_channel[l_chirp_start_sample:l_chirp_end_sample] = l_chirp_block
-
-                # 放置signal
-                l_signal_start_sample = int(l_signal_time * self.sample_rate)
-                l_signal_end_sample = l_signal_start_sample + len(l_signal_block)
-                if l_signal_end_sample <= target_len:
-                    l_channel[l_signal_start_sample:l_signal_end_sample] = l_signal_block
-
-                logger.debug(f"  L#{i+1}: Chirp@{l_chirp_time}s, Signal@{l_signal_time}s")
+        for i in range(L_SIGNALS_PER_CHANNEL):
+            l_signal_config = l_signal_configs[i]
+            l_signal_time = l_signal_config['signal_start']
+            l_signal_block = self._generate_signal_block_only(l_signal_config)
+            l_signal_start_sample = int(l_signal_time * self.sample_rate)
+            l_signal_end_sample = l_signal_start_sample + len(l_signal_block)
+            if l_signal_end_sample <= target_len:
+                l_channel[l_signal_start_sample:l_signal_end_sample] = l_signal_block
+            logger.debug(f"  L Signal#{i+1}: @{l_signal_time}s")
 
         # 合并为立体声 (L, R)
         stereo_output = np.column_stack([l_channel, r_channel])
